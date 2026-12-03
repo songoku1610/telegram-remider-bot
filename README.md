@@ -29,6 +29,7 @@ Tài liệu chi tiết: [docs/dictionary.md](docs/dictionary.md) (từ điển t
     - [Khởi động \& Migration](#khởi-động--migration)
     - [Nhận diện \& phân tích câu lệnh](#nhận-diện--phân-tích-câu-lệnh)
     - [Luồng Rule → Dictionary → LLM → Default](#luồng-rule--dictionary--llm--default)
+    - [Email / thông báo có dòng nhãn](#email--thông-báo-có-dòng-nhãn)
     - [Intent và nhắc thêm theo loại việc](#intent-và-nhắc-thêm-theo-loại-việc)
     - [Parse thời gian dương lịch](#parse-thời-gian-dương-lịch)
     - [Parse thời gian âm lịch](#parse-thời-gian-âm-lịch)
@@ -431,6 +432,8 @@ run()
                Kết quả chỉ được nhận khi qua rule_result_is_trustworthy(): loại khi câu
                bắt đầu bằng số trần, khi tách nhiều lịch từ tin nhiều dòng, hoặc khi
                nội dung Rule trả về còn sót mốc thời gian ("Họp thứ 4 lúc 9h").
+1b. Dòng nhãn  parse_labeled_fields(text): email/thông báo có "Thời gian: …", "Hạn: …"
+               → giờ lấy từ dòng nhãn, nhắc trước 15/5 phút (mục "Email / thông báo có dòng nhãn").
 2. Dictionary  parse_with_dictionary(text) đọc dictionary.json, bóc thời gian và
                DỊCH về cú pháp chuẩn "<nội dung> lúc HH:MM ngày DD/MM/YYYY [lặp]".
                Cú pháp chuẩn được đưa lại cho parse_message() của Rule để tính giờ
@@ -446,6 +449,39 @@ Tầng nhận diện được ghi cuối tin xác nhận (`🏷 Nhận diện b�
 Với Dictionary, LLM và tin forward, nội dung nhắc là **nguyên văn tin gốc**.
 
 Sau bước 1–2, giờ trần 1 chữ số được hiệu chỉnh bằng `shift_bare_hour_to_pm()` (xem [Quy tắc thời gian](#quy-tắc-thời-gian)); khi giờ bị dời, log in `🕔 BARE HOUR → PM`.
+
+---
+
+### Email / thông báo có dòng nhãn
+
+Tin có **dòng nhãn** (thường là email chuyển tiếp hoặc thông báo họp) được đọc bằng `parse_labeled_fields()`. Bước này chạy **sau Rule, trước Dictionary thường**, và không cần gọi LLM.
+
+```
+Thời gian dự kiến: 14h thứ 5 ngày 3/12
+Phòng họp: em sẽ thông báo sau tại mail loop này.
+```
+
+- **Nhãn thời gian:** "Thời gian", "Thời gian dự kiến", "Thời gian họp", "Thời điểm", "Ngày giờ", "Giờ", "Lịch họp"...
+- **Nhãn hạn:** "Hạn", "Hạn chót", "Hạn nộp", "Thời hạn", "Deadline", "Due"...
+- **Nhãn địa điểm:** "Địa điểm", "Phòng họp", "Link họp", "Zoom"...
+
+Danh sách đầy đủ ở `dictionary.json` → `labeled_fields`.
+
+- **Giờ:** lấy từ giá trị của nhãn thời gian hoặc nhãn hạn, đọc bằng chính bộ đọc thời gian của Dictionary.
+  - khoảng giờ "8h30 - 11h30" thì lấy giờ bắt đầu;
+  - có cả thứ lẫn ngày mà lệch nhau thì **theo ngày** và hiện cảnh báo `⚠️ Thứ và ngày không khớp`.
+- **Nội dung nhắc:** giữ **nguyên văn** cả tin.
+- **Loại việc:**
+  - nhãn hạn → ⏳ Hạn chót;
+  - có nhãn họp (phòng họp, thành phần, chủ trì...) hoặc có chữ "họp" → 👥 Họp;
+  - còn lại thì phân loại phần nội dung, sau khi bỏ các từ chỉ thể loại văn bản ("thông báo", "kính mời"...).
+- **Nhắc thêm:** có giờ cụ thể thì **nhắc trước 15 và 5 phút** (`labeled_fields.alerts_before_minutes`). Nhắc trước 1 ngày của hạn chót vẫn áp dụng.
+- **Tin xác nhận** có thêm các dòng `🧾 Lấy giờ từ dòng: …`, `📍 Địa điểm: …`, và `⚠️` nếu có cảnh báo.
+- **Không nhận, để LLM xử lý,** khi:
+  - các nhãn cho ra nhiều mốc khác nhau, ví dụ giờ họp và hạn nộp tài liệu;
+  - giá trị chưa có thời gian ("sẽ thông báo sau");
+  - tin chỉ có 1 dòng và 1 nhãn, để tránh bắt nhầm câu chat như "Giờ giấc lộn xộn: mai 9h đi làm";
+  - tin dài hơn 4000 ký tự.
 
 ---
 
@@ -646,7 +682,9 @@ Chạy bằng `python` thường (không cần pytest), không cần DB hay API 
 | `python test_llm_flow.py` | Cú pháp LLM chuẩn hoá có parse được không, prompt, lọc mốc nhắc họp đã qua, migration |
 | `python test_intents.py` | 155 câu phân loại intent (100 câu xây từ điển + 50 câu kiểm tra độc lập + 5 câu từ lóng/viết tắt), 51 câu ở cổng "có phải yêu cầu nhắc", hành vi nhắc thêm, giờ trần theo intent, giờ theo buổi của mời ăn, intent từ LLM |
 
-Khi sửa `dictionary.json` hoặc `intents.json`, chạy lại cả bốn. Thêm câu thực tế bị nhận sai vào `test_dictionary_parser.py` trước khi sửa từ điển.
+| `python test_labeled_fields.py` | Email/thông báo có dòng nhãn: giờ, nhãn, loại việc, nhắc 15/5 phút, địa điểm, thứ/ngày lệch, các trường hợp phải để LLM |
+
+Khi sửa `dictionary.json` hoặc `intents.json`, chạy lại cả năm. Thêm câu thực tế bị nhận sai vào `test_dictionary_parser.py` trước khi sửa từ điển.
 
 ---
 

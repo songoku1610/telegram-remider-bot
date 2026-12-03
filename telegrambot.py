@@ -17,6 +17,7 @@ from llm_service import parse_with_gemini
 from dictionary_parser import (
     parse_with_dictionary, contains_time_expression, has_explicit_clock_time,
     shift_bare_hour_to_pm, classify_intent, get_intent, load_intents, apply_intent_period_time,
+    parse_labeled_fields,
 )
 
 
@@ -194,10 +195,12 @@ def format_repeat_type(repeat_type):
 # =========================
 # INTENT: nhắc thêm theo loại việc (intents.json → behavior)
 # =========================
-def build_intent_reminders(message, remind_time, repeat_type, intent, minute_alerts=True, now=None):
+def build_intent_reminders(message, remind_time, repeat_type, intent, minute_alerts=True, now=None,
+                           alert_minutes=None):
     """Lịch đúng giờ + các lịch nhắc thêm theo hành vi của intent:
     - alerts_before_minutes (họp 15/5 phút, mời ăn 45/30 phút): chỉ khi minute_alerts=True
       (người dùng ghi giờ cụ thể). Mốc đã trôi qua thì bỏ, trừ lịch lặp.
+      alert_minutes (nếu truyền) thay cho phút của intent — vd email có dòng nhãn luôn nhắc 15/5 phút.
     - alert_before_days (deadline, thanh toán, sự kiện): nhắc trước N ngày khi lịch không lặp
       và còn hơn only_if_lead_hours_over giờ nữa mới tới.
     Trả về [(message, remind_at, repeat_type)], phần tử đầu là lịch chính."""
@@ -207,7 +210,7 @@ def build_intent_reminders(message, remind_time, repeat_type, intent, minute_ale
     if intent is None:
         return reminders
     if minute_alerts:
-        for minutes in intent.alerts_before_minutes:
+        for minutes in (alert_minutes if alert_minutes is not None else intent.alerts_before_minutes):
             alert_at = remind_time - timedelta(minutes=minutes)
             if rtype != "none" or alert_at > now:
                 reminders.append((f"Nhắc trước {minutes} phút: {message}", alert_at, repeat_type))
@@ -1572,6 +1575,7 @@ async def add_reminder(update: Update, context: ContextTypes.DEFAULT_TYPE):
     _llm_explicit_time = False
     _llm_parsed = False
     _dict_auto_slot_note = None
+    _labeled_res = None
     parse_source = None
 
     # ===== 1. RULE: Thử parse nhiều ngày/thứ trong 1 lệnh =====
@@ -1612,6 +1616,26 @@ async def add_reminder(update: Update, context: ContextTypes.DEFAULT_TYPE):
             parsed = True
     if parsed:
         parse_source = PARSE_SOURCE_RULE
+
+    # ===== 2a. DICTIONARY – DÒNG NHÃN: email/thông báo "Thời gian: 14h thứ 5 ngày 3/12" =====
+    # Chạy TRƯỚC Dictionary thường: tin có dòng nhãn thì lấy giờ từ nhãn (nhắc 15/5 phút, cảnh báo thứ/ngày lệch).
+    if not parsed and not is_lunar:
+        try:
+            _labeled_res = parse_labeled_fields(text)
+        except Exception:
+            logger.exception("labeled_parse_failed")
+            _labeled_res = None
+        if _labeled_res:
+            print(f"🧾 LABELED FIELD: '{_labeled_res.label}' -> '{_labeled_res.standard_syntax}'", flush=True)
+            _, remind_time, repeat_type = dictionary_items_via_rule(_labeled_res)[0]
+            message = text
+            parsed = True
+            parse_source = PARSE_SOURCE_DICTIONARY
+            if _labeled_res.auto_time:
+                _dict_auto_slot_note = (
+                    f"\n💡 <i>(Dòng \"{html.escape(_labeled_res.label)}\" không có giờ cụ thể, "
+                    f"em đặt lúc {remind_time.strftime('%H:%M')})</i>"
+                )
 
     # ===== 2. DICTIONARY: ánh xạ từ điển (dictionary.json) =====
     if not parsed:
@@ -1845,6 +1869,14 @@ async def add_reminder(update: Update, context: ContextTypes.DEFAULT_TYPE):
             note = f"\n💡 <i>(Không thấy giờ cụ thể, em đặt lúc {remind_time.strftime('%H:%M')} theo giờ {intent.label.lower()})</i>"
             _llm_auto_slot_note, _dict_auto_slot_note = None, note
         minute_alerts = period_hit and intent.alerts_on_period
+    # Email/thông báo có dòng nhãn: loại việc theo nhãn (hạn → deadline, phòng họp/họp → họp),
+    # có giờ cụ thể → luôn nhắc trước 15 và 5 phút (labeled_fields.alerts_before_minutes)
+    alert_minutes = None
+    if _labeled_res is not None:
+        if _labeled_res.intent_hint:
+            intent = get_intent(_labeled_res.intent_hint)
+        minute_alerts = bool(_labeled_res.alert_minutes)
+        alert_minutes = _labeled_res.alert_minutes
 
     text_repeat =format_repeat_type(repeat_type) if repeat_type != "none" else ""
 
@@ -1868,10 +1900,18 @@ async def add_reminder(update: Update, context: ContextTypes.DEFAULT_TYPE):
         text_reply += _llm_auto_slot_note
     if _dict_auto_slot_note:
         text_reply += _dict_auto_slot_note
-    reminders_to_add = build_intent_reminders(message, remind_time, repeat_type, intent, minute_alerts)
+    reminders_to_add = build_intent_reminders(
+        message, remind_time, repeat_type, intent, minute_alerts, alert_minutes=alert_minutes
+    )
     is_meeting = intent.id == "hop"
     text_reply += format_intent_lines(intent, repeat_type)
     text_reply += format_alert_line(reminders_to_add)
+    if _labeled_res is not None:
+        text_reply += f"\n🧾 <b>Lấy giờ từ dòng:</b> {html.escape(_labeled_res.label.capitalize())}"
+        if _labeled_res.places:
+            text_reply += f"\n📍 <b>Địa điểm:</b> {html.escape(_labeled_res.places[0])}"
+        for w in _labeled_res.warnings:
+            text_reply += f"\n⚠️ {html.escape(w)}"
     text_reply += "\n" + format_parse_source(parse_source or PARSE_SOURCE_DEFAULT)
     if not is_lunar and _fallback_hint:
         text_reply += "\n\n💡 Gửi <code>h</code> để xem hướng dẫn cú pháp chi tiết."

@@ -478,6 +478,15 @@
       "examples": [ { "in": "4 rưỡi chiều", "out": "4:30 chiều" }, { "in": "8h rưỡi", "out": "8:30" } ]
     },
     {
+      "id": "time_h_mm_attached",
+      "stage": "time",
+      "role": "time",
+      "note": "Giờ viết liền 2 chữ số phút ('8h30', '14h00', '9g45') luôn là giờ, kể cả khi theo sau là 'ngày dd/mm' (email: '14h00 ngày 03/12/2026'). Dạng có khoảng trắng/1 chữ số phút vẫn do time_h_m xử lý (còn chặn 'ngày/tuần...' phía sau).",
+      "pattern": "(?<![\\w:])([01]?\\d|2[0-3])(?:h|g)([0-5]\\d)(?:\\s*(?:phút|phut|ph|p|'))?(?![\\d/])(?!\\w)",
+      "replace": "\\1:\\2",
+      "examples": [ { "in": "14h00 ngày 03/12/2026", "out": "14:00 ngày 03/12/2026" }, { "in": "8h30 ngày 5/12", "out": "8:30 ngày 5/12" } ]
+    },
+    {
       "id": "time_h_m",
       "stage": "time",
       "role": "time",
@@ -602,6 +611,45 @@
   "bare_hour_pm": {
     "note": "Giờ trần 1 chữ số (5h, 5h30, 5 giờ) không kèm buổi, không chỉ định ngày khác hôm nay, không lặp: nếu giờ sáng đó hôm nay đã qua nhưng giờ chiều/tối tương ứng (+12) chưa tới → hiểu là giờ chiều/tối hôm nay (5h lúc 16:31 → 17:00 hôm nay), thay vì 5h sáng hôm sau. Áp dụng cho Rule và Dictionary. Intent có behavior.bare_hour_pm (intents.json) dùng khoảng riêng: họp [1, 6] (họp 7h/8h/9h gửi lúc chiều → sáng hôm sau), mời ăn [1, 9].",
     "hours": [1, 9]
+  },
+
+  "labeled_fields": {
+    "note": "Email/thông báo có dòng NHÃN: 'Thời gian: 14h thứ 5 ngày 3/12', 'Hạn: 5/12', 'Phòng họp: P301'. Bước này chạy SAU Dictionary thường (khi câu quá dài hoặc không qua cổng) và TRƯỚC LLM. Giờ lấy từ giá trị của nhãn thời gian/hạn; nội dung nhắc giữ nguyên văn cả tin; loại việc: nhãn hạn → deadline, có nhãn/từ họp → hop, còn lại phân loại phần nội dung. Có giờ cụ thể → nhắc trước alerts_before_minutes. Nhiều nhãn thời gian cho ra các mốc khác nhau → None (để LLM).",
+    "max_length": 4000,
+    "alerts_before_minutes": [15, 5],
+    "line_pattern_note": "Nhãn ở đầu dòng (cho phép gạch đầu dòng '-', '•', '*', '1.', in đậm '**...**', chú thích trong ngoặc) và theo sau là ':' hoặc '：'. Một dòng có thể chứa nhiều nhãn ('Thời gian: 14h ngày 3/12. Địa điểm: P301').",
+    "time_labels": [
+      "thời gian", "thời gian dự kiến", "thời gian họp", "thời gian tổ chức", "thời gian bắt đầu", "thời gian diễn ra",
+      "thời gian làm việc", "thời gian tập trung", "thời gian có mặt", "thời gian khởi hành", "thời gian xuất phát",
+      "thời gian phỏng vấn", "thời gian thi", "thời gian kiểm tra", "thời gian đào tạo", "thời gian tập huấn",
+      "thời điểm", "ngày giờ", "giờ", "giờ họp", "ngày họp", "lịch", "lịch họp", "lịch làm việc", "vào lúc", "bắt đầu",
+      "tg", "time", "date", "date/time", "datetime", "when", "start", "start time",
+      "thoi gian", "thoi gian du kien", "thoi gian hop", "thoi diem", "ngay gio", "gio hop", "lich hop"
+    ],
+    "deadline_labels": [
+      "hạn", "hạn chót", "hạn cuối", "hạn nộp", "hạn gửi", "hạn hoàn thành", "hạn đăng ký", "hạn phản hồi", "hạn báo cáo",
+      "thời hạn", "thời hạn nộp", "thời hạn hoàn thành", "hết hạn", "deadline", "due", "due date",
+      "han", "han chot", "han nop", "thoi han"
+    ],
+    "place_labels": [
+      "địa điểm", "phòng họp", "phòng", "nơi", "nơi họp", "tại", "địa chỉ", "hình thức", "link", "link họp", "link zoom",
+      "link meet", "zoom", "google meet", "meet", "teams", "id phòng", "meeting id", "passcode", "mật khẩu",
+      "location", "venue", "place", "room", "where",
+      "dia diem", "phong hop", "dia chi"
+    ],
+    "meeting_labels": [
+      "phòng họp", "nơi họp", "link họp", "link zoom", "link meet", "meeting id", "id phòng", "thành phần", "thành phần tham dự",
+      "thành phần mời", "người tham dự", "chủ trì", "nội dung họp", "chương trình họp", "giờ họp", "ngày họp", "lịch họp",
+      "thời gian họp", "phong hop", "gio hop", "lich hop", "thoi gian hop"
+    ],
+    "genre_words_note": "Từ chỉ THỂ LOẠI văn bản, bỏ đi trước khi phân loại loại việc ('Thông báo tập huấn...' → tập huấn = họp, không phải liên lạc).",
+    "genre_words": ["thông báo", "kính mời", "kính gửi", "kính đề nghị", "đề nghị", "trân trọng", "kính báo", "giấy mời", "công văn",
+                    "thư mời", "xin thông báo", "trân trọng kính mời", "mail loop", "thông tin"],
+    "other_labels_note": "Nhãn khác chỉ dùng để tách giá trị (không lấy thời gian): nội dung, chủ đề, thành phần, chủ trì, ghi chú...",
+    "other_labels": [
+      "nội dung", "chủ đề", "tiêu đề", "về việc", "v/v", "thành phần", "thành phần tham dự", "người tham dự", "chủ trì",
+      "chuẩn bị", "ghi chú", "lưu ý", "liên hệ", "đầu mối", "trang phục", "subject", "agenda", "attendees", "note"
+    ]
   },
 
   "intent_keywords": [

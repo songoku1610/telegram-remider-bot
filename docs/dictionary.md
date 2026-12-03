@@ -89,6 +89,7 @@ Theo `_meta.pipeline` trong file JSON:
 | `intent_keywords` | Từ khoá cho biết câu là việc cần nhắc (gửi, nộp, gọi, email, họp...). Cổng còn tự lấy thêm mọi **cụm ≥ 2 chữ** trong từ khoá mạnh của `intents.json` | Câu đúng là nhắc lịch nhưng bị rơi xuống LLM |
 | `blockers` | `question_endings`, `statement_endings`, `trailing_particles`, `question_phrases`, `past_markers`, `idioms`, `not_reminder` | Câu không phải nhắc lịch nhưng bị Dictionary bắt |
 | `ambiguous` | Cụm mơ hồ, để LLM quyết | Hiếm |
+| `labeled_fields` | Nhãn của email/thông báo: `time_labels`, `deadline_labels`, `place_labels`, `meeting_labels`, `other_labels`, `genre_words`, `alerts_before_minutes` (15, 5), `max_length` | Email dùng nhãn mới chưa nhận ra |
 
 ### Điều kiện để Dictionary nhận câu
 
@@ -113,6 +114,15 @@ Dictionary trả `None` (xuống LLM) khi:
 - Regex dùng cú pháp Python `re`, nhớ escape `\\` trong JSON.
 
 ---
+
+### Dòng nhãn (`labeled_fields`)
+
+`parse_labeled_fields(text)` chạy trước `parse_with_dictionary` (xem README, mục "Email / thông báo có dòng nhãn").
+
+- **Nhãn hợp lệ:** đứng đầu dòng, hoặc ngay sau dấu `.` `;` `|` trong cùng dòng. Cho phép gạch đầu dòng (`-`, `•`, `1.`), chữ in đậm (`**…**`), chú thích trong ngoặc ("Thời gian (dự kiến):") và vài chữ bổ nghĩa trước dấu `:` ("Hạn gửi tài liệu:").
+- **Giá trị nhãn:** kéo dài đến cuối dòng hoặc đến nhãn kế tiếp. Giá trị được đọc bằng `parse_with_dictionary("nhắc " + giá trị)`, nên mọi định dạng giờ/ngày của từ điển đều dùng được.
+- **Thêm nhãn mới:** thêm vào danh sách tương ứng trong `labeled_fields`. Thứ tự ưu tiên khi trùng tên: thời gian > hạn > địa điểm > khác.
+- **Lỗi đã sửa cùng đợt:** giờ viết liền có 2 chữ số phút đứng trước ngày ("14h00 ngày 03/12/2026", "8h30 ngày 5/12") trước đây không đọc được. Rule mới `time_h_mm_attached` xử lý dạng này.
 
 ## 5. Quy tắc giờ
 

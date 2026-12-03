@@ -165,6 +165,11 @@ ROUTING_CASES = [
     ("gọi điện cho mẹ 30p nữa", None, "Dictionary", 0, 1),
     # Intent: mời ăn nhắc trước 45/30 phút; deadline còn > 1 ngày nhắc trước 1 ngày; sức khoẻ chỉ đúng giờ
     ("tối mai 7h mời đối tác ăn tối", None, "Dictionary", 0, 3),
+    # Email có dòng nhãn: giờ lấy từ "Thời gian dự kiến:", giữ nguyên văn, nhắc trước 15/5 phút, không gọi LLM
+    ("Kính đề nghị các anh cử cán bộ phụ trách tham gia họp để phân định trách nhiệm triển khai dự án."
+     " Dự kiến họp xong sẽ có biên bản làm rõ các ý kiến.\n\nThời gian dự kiến: 14h ngày " + _d(3)[:5]
+     + "\nPhòng họp: em sẽ thông báo sau tại mail loop này.", None, "Dictionary", 0, 3),
+    ("Đề nghị các đơn vị gửi báo cáo tổng kết năm.\nHạn: " + _d(5)[:5] + "\nĐầu mối: chị Lan", None, "Dictionary", 0, 2),
     ("trưa mai ctay ông ở quán làm chén nha", None, "Dictionary", 0, 3),  # chỉ ghi buổi trưa → vẫn nhắc 45/30 phút
     ("tối mai mời đối tác ăn tối", None, "Dictionary", 0, 3),             # tối → 18:00 + nhắc 45/30 phút
     ("thứ 6 tuần sau nộp báo cáo", None, "Dictionary", 0, 2),

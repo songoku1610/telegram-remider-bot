@@ -48,6 +48,14 @@ class DictionaryResult:
     is_lunar: bool = False                       # True: telegrambot gọi parse_lunar_reminder(standard_syntax)
     auto_time: bool = False                      # True: không có giờ cụ thể, từ điển tự chọn giờ
     syntaxes: list = field(default_factory=list)  # cú pháp chuẩn từng item dương lịch → Rule parse
+    # --- chỉ có khi nhận từ dòng NHÃN (email: "Thời gian: 14h ngày 3/12") ---
+    labeled: bool = False                        # True: lấy giờ từ dòng nhãn (parse_labeled_fields)
+    label: str = ""                              # nhãn đã dùng ("thời gian dự kiến", "hạn"...)
+    intent_hint: Optional[str] = None            # 'deadline' (nhãn hạn), 'hop' (nhãn/từ họp) hoặc None
+    explicit_time: bool = False                  # giá trị nhãn có giờ cụ thể (→ nhắc trước theo phút)
+    alert_minutes: list = field(default_factory=list)  # phút nhắc trước khi nhận từ dòng nhãn (mặc định 15, 5)
+    places: list = field(default_factory=list)   # giá trị nhãn địa điểm/phòng họp
+    warnings: list = field(default_factory=list)  # vd thứ và ngày không khớp
 
 
 # =========================================================
@@ -1046,3 +1054,149 @@ def _result(items, auto_time: bool) -> DictionaryResult:
     syntaxes = [standard_syntax_for(m, dt, r) for m, dt, r in items]
     return DictionaryResult(items=items, standard_syntax=syntaxes[0], is_lunar=False,
                             auto_time=auto_time, syntaxes=syntaxes)
+
+
+
+# =========================================================
+# DÒNG NHÃN (email / thông báo): "Thời gian: 14h thứ 5 ngày 3/12"
+# =========================================================
+_WEEKDAY_NAME_VI = ["thứ 2", "thứ 3", "thứ 4", "thứ 5", "thứ 6", "thứ 7", "chủ nhật"]
+# Khoảng giờ "14h-16h", "8h30 – 11h30", "từ 14h đến 16h" → giữ giờ bắt đầu
+_TIME_TOKEN = r"\d{1,2}\s*(?:h|g|giờ|:)\s*\d{0,2}(?:\s*(?:phút|p))?"
+_TIME_RANGE_RE = re.compile(
+    r"(?:từ\s+)?(" + _TIME_TOKEN + r")\s*(?:-|–|—|đến|tới|den|toi|~)\s*" + _TIME_TOKEN, re.IGNORECASE)
+
+
+class _Labels:
+    def __init__(self, cfg: dict):
+        self.max_length = int(cfg.get("max_length", 4000))
+        self.alert_minutes = list(cfg.get("alerts_before_minutes", [15, 5]))
+        self.kind = {}
+        for key, kind in (("other_labels", "other"), ("place_labels", "place"),
+                          ("deadline_labels", "deadline"), ("time_labels", "time")):
+            for w in cfg.get(key, []):
+                self.kind[_norm_text(w)] = kind
+        self.meeting = {_norm_text(w) for w in cfg.get("meeting_labels", [])}
+        genre = [_norm_text(w) for w in cfg.get("genre_words", [])]
+        self.genre_re = _phrase_regex(genre) if genre else None
+        for w in self.meeting:
+            self.kind.setdefault(w, "other")
+        alts = "|".join(re.escape(w) for w in sorted(self.kind, key=len, reverse=True))
+        # nhãn (+ chú thích ngoặc) + ':' — ở đầu dòng/sau gạch đầu dòng, hoặc sau dấu câu trong cùng dòng
+        self.label_re = re.compile(
+            r"(?:^|(?<=[\n.;|]))[ \t]*(?:[-–•*+>]|\d{1,2}[.)])?[ \t]*[*_]*[ \t]*(" + alts + r")"
+            # cho phép vài chữ bổ nghĩa trước ':' ("Hạn gửi tài liệu:", "Thời gian tổ chức hội nghị:")
+            r"(?:[ \t]+[^\n:：()*]{1,30}?)?"
+            r"[ \t]*(?:\([^)\n]{0,40}\))?[ \t]*[*_]*[ \t]*[:：]", re.IGNORECASE)
+
+    def fields(self, text: str) -> list:
+        """[(nhãn, loại, giá trị)] theo thứ tự xuất hiện. Giá trị kết thúc ở cuối dòng hoặc nhãn kế tiếp."""
+        norm = unicodedata.normalize("NFKC", text)
+        low = norm.lower()
+        same_len = len(low) == len(norm)  # giữ chữ hoa của giá trị (địa điểm) khi vị trí khớp
+        ms = list(self.label_re.finditer(low))
+        out = []
+        for i, m in enumerate(ms):
+            end = ms[i + 1].start() if i + 1 < len(ms) else len(low)
+            nl = low.find("\n", m.end())
+            if nl != -1:
+                end = min(end, nl)
+            value = (norm if same_len else low)[m.end():end].strip(" \t*_.;,")
+            label = re.sub(r"\s+", " ", m.group(1)).strip()
+            out.append((label, self.kind.get(label, "other"), value))
+        return out
+
+
+_LABELS: Optional[_Labels] = None
+
+
+def _load_labels() -> _Labels:
+    global _LABELS
+    if _LABELS is None:
+        _LABELS = _Labels(load_dictionary().data.get("labeled_fields", {}))
+    return _LABELS
+
+
+def _parse_label_value(value: str, now: datetime, dct: _Dictionary):
+    """Giá trị nhãn → (datetime, auto_time, explicit_time, warnings) hoặc None nếu không đọc được."""
+    v = _TIME_RANGE_RE.sub(lambda m: m.group(1), value)
+    v = re.sub(r"\((?:dự kiến|du kien|tạm thời|tam thoi|dk)\)", " ", v)
+    a = _analyze(v, now, dct)
+    warnings = []
+    if a.dates and a.weekdays:
+        # Có cả thứ và ngày: tin vào NGÀY, cảnh báo nếu thứ không khớp; bỏ thứ để parser không phải chọn
+        d = a.dates[0]
+        try:
+            res = parse_with_dictionary("nhắc " + v, now=now, dictionary=dct)
+        except Exception:
+            res = None
+        wd_idx = _weekday_index(a.weekdays[0].group(1))
+        if res and res.items and wd_idx is not None and res.items[0][1].weekday() != wd_idx:
+            dt = res.items[0][1]
+            warnings.append(
+                f"Thứ và ngày không khớp: ghi {_WEEKDAY_NAME_VI[wd_idx]} nhưng ngày {dt:%d/%m/%Y} là "
+                f"{_WEEKDAY_NAME_VI[dt.weekday()]}. Em đặt theo ngày, anh kiểm tra lại nhé."
+            )
+    else:
+        res = parse_with_dictionary("nhắc " + v, now=now, dictionary=dct)
+    if not res or res.is_lunar or len(res.items) != 1:
+        return None
+    _, dt, rtype = res.items[0]
+    if (rtype or "none") != "none":
+        return None
+    return dt, res.auto_time, bool(a.times or a.rels), warnings
+
+
+def parse_labeled_fields(text: str, now: Optional[datetime] = None) -> Optional[DictionaryResult]:
+    """Email/thông báo có dòng nhãn thời gian ('Thời gian:', 'Thời gian dự kiến:', 'Hạn:', 'Deadline:'...).
+    Trả DictionaryResult (labeled=True) với 1 lịch, hoặc None nếu không có nhãn thời gian đọc được /
+    các nhãn thời gian cho ra mốc khác nhau (để LLM xử lý)."""
+    if not text or not text.strip():
+        return None
+    try:
+        labels = _load_labels()
+    except Exception:
+        return None
+    if len(text) > labels.max_length:
+        return None
+    dct = load_dictionary()
+    now = (now or datetime.now()).replace(second=0, microsecond=0)
+    fields = labels.fields(text)
+    timed = [(lab, kind, val) for lab, kind, val in fields if kind in ("time", "deadline") and val]
+    if not timed:
+        return None
+    # Chỉ coi là thông báo có nhãn khi tin có >= 2 dòng hoặc >= 2 nhãn; câu chat 1 dòng
+    # ("Giờ giấc lộn xộn: mai 9h đi làm") để Dictionary thường / LLM xử lý.
+    n_lines = len([l for l in text.splitlines() if l.strip()])
+    if n_lines < 2 and len(fields) < 2:
+        return None
+
+    found = []
+    for lab, kind, val in timed:
+        parsed = _parse_label_value(val, now, dct)
+        if parsed:
+            found.append((lab, kind) + parsed)
+    if not found:
+        return None
+    if len({f[2] for f in found}) > 1:
+        return None  # nhiều mốc khác nhau (vd thời gian họp + hạn nộp tài liệu) → để LLM tách
+    lab, kind, dt, auto_time, explicit, warnings = found[0]
+    explicit = any(f[4] for f in found)
+
+    low = _norm_text(text)
+    has_meeting_label = any(l in labels.meeting for l, _, _ in fields)
+    # Phân loại phần nội dung, bỏ từ chỉ thể loại văn bản ("thông báo", "kính mời"...) và giá trị các nhãn thời gian
+    body = labels.genre_re.sub(" ", low) if labels.genre_re else low
+    if kind == "deadline":
+        hint = "deadline"
+    elif has_meeting_label or re.search(r"(?<!\w)họp(?!\w)", low):
+        hint = "hop"
+    else:
+        hint = classify_intent(body).id
+    std = standard_syntax_for("Nhắc", dt, "none")
+    return DictionaryResult(
+        items=[("Nhắc", dt, "none")], standard_syntax=std, is_lunar=False, auto_time=auto_time,
+        syntaxes=[std], labeled=True, label=lab, intent_hint=hint, explicit_time=explicit,
+        alert_minutes=list(labels.alert_minutes) if explicit else [],
+        places=[v for l, k, v in fields if k == "place" and v], warnings=warnings,
+    )
