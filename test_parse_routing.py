@@ -141,7 +141,9 @@ ROUTING_CASES = [
 
     # ----- Rule từng bắt nhầm → giờ bị chặn, chuyển xuống Dictionary -----
     ("Họp thứ 4 lúc 9h", None, "Dictionary", 0, 3),
-    ("họp tổng kết 20 tháng 12 năm 2026 lúc 14h", None, "Dictionary", 0, 3),
+    # Ngày tương đối: ngày cố định sẽ trôi về quá khứ và mất nhắc trước 15/5 phút
+    ("họp tổng kết {} tháng {} năm {} lúc 14h".format(*(int(x) for x in _d(10).split("/"))),
+     None, "Dictionary", 0, 3),
     ("15 phút nữa gọi lại khách", None, "Dictionary", 0, 1),
     ("2 giờ chiều mai đi khám", None, "Dictionary", 0, 1),
     ("10 người đi ăn tối mai", None, "Dictionary", 0, 3),  # mời ăn buổi tối → 18:00 + nhắc 45/30 phút

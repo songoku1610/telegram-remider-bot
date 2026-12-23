@@ -74,6 +74,7 @@ Mọi tham số nằm trong `_meta.scoring` của `intents.json`.
 2. **Ghép từ khoá:** xét theo ranh giới từ. **Cụm dài nhất trong cả câu chiếm chỗ trước**, cụm ngắn nằm trong cụm đã khớp bị bỏ qua.
    - "nộp tiền điện" chỉ tính cho thanh toán, không tính chữ "nộp" cho deadline;
    - "đi đám cưới" lấy cụm "đám cưới" (mời ăn), không lấy "đi đám".
+   - **Mẫu regex** (`patterns` của intent) được xét trước từ khoá, cho cách nói có chữ chen giữa mà liệt kê từng cụm không xuể. Mỗi đoạn khớp tính như 1 từ khoá mạnh (3 điểm) và chiếm chỗ đoạn đó. Ví dụ mời ăn có mẫu "mời + 1–3 chữ + ăn/trưa/tối/cơm/nhậu/cafe…", bắt được "mời anh trưa", "mời cả nhà tối CN", "mời chị đi cafe". Nhờ vậy "Em chuẩn bị nhận công tác mới, em mời anh trưa 24/12 qua tiệm nướng…" ra mời ăn, không ra công việc.
 3. **Điểm của mỗi từ khoá:** `trọng số × (1 + 0.5 × (số chữ − 1))`, mỗi từ khoá chỉ tính một lần.
    - từ khoá `strong` có trọng số 3, `weak` có trọng số 1;
    - ví dụ "uống thuốc" (mạnh, 2 chữ) được 4,5 điểm.
@@ -112,6 +113,7 @@ print(r.id, r.score, r.hits)   # moi_an 5.5 ['liên hoan']
     "alerts_on_period": true
   },
   "keywords": { "strong": ["mời ăn", "ăn tối", "liên hoan", "làm chén"], "weak": ["mời", "nhà hàng", "chia tay"] },
+  "patterns": ["mời(?: [^\\s.,;:!?]+){1,3}? (?:đi )?(?:ăn|trưa|tối|cơm|...)(?!\\w)"],
   "exclude": ["ăn kiêng", "uống thuốc"],
   "examples": ["tối mai 7h mời đối tác ăn tối"]
 }
@@ -149,4 +151,4 @@ print(r.id, r.score, r.hits)   # moi_an 5.5 ['liên hoan']
 5. Commit, push, rồi trên server chạy `git pull && ./install.sh`. Dockerfile đã có `COPY intents.json .`.
 6. Theo dõi log `reminder_created ... intent=...`. Nhiều lịch rơi vào `khac` là dấu hiệu cần bổ sung từ khoá.
 
-Kết quả hiện tại: 155/155 câu phân loại đúng (gồm 5 câu từ lóng / viết tắt), 51/51 câu ở cổng đúng. Trong đó, 47 câu kiểm tra độc lập đạt 43/47 ở lần chạy đầu, trước khi chỉnh từ khoá; con số này sát hơn với độ chính xác trên câu thật.
+Kết quả hiện tại: 160/160 câu phân loại đúng (gồm 10 câu từ lóng / viết tắt / mẫu "mời + người + bữa"), 51/51 câu ở cổng đúng. Trong đó, 47 câu kiểm tra độc lập đạt 43/47 ở lần chạy đầu, trước khi chỉnh từ khoá; con số này sát hơn với độ chính xác trên câu thật.

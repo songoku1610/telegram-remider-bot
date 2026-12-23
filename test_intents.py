@@ -127,6 +127,13 @@ SLANG_CASES = [
     ('moi_an', 'tối nay làm vài ly với ae'),
     ('moi_an', 'thứ 6 liên hoan chia tay bạn Nam'),
     ('deadline', 'nộp bc thứ 6'),
+    # 'mời + người + bữa' (mẫu regex) thắng 'công tác' chỉ là lý do của bữa ăn
+    ('moi_an', 'Lúc gần trưa em qua chỗ anh nhưng ko thấy anh. Em chuẩn bị nhận công tác mới, '
+               'em mời anh trưa 24/12 thứ 5 qua tiệm nướng ABC ngồi với bọn em anh nhé :)'),
+    ('moi_an', 'mời cả nhà tối CN qua nhà em'),
+    ('moi_an', 'mời chị đi cafe chiều mai'),
+    ('hop', 'mời anh tối nay họp online'),
+    ('cong_viec', 'mai nhận công tác mới, bàn giao việc cho team'),
 ]
 
 # Bộ câu KHÔNG dùng để chỉnh từ khoá (đo khả năng tổng quát); có câu trộn nhiều loại

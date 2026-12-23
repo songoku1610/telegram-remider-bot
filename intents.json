@@ -9,6 +9,7 @@
       "phrase_bonus_per_extra_word": 0.5,
       "score": "Tổng (trọng số × (1 + 0.5 × (số từ - 1)) × hệ số mục đích) của các từ khoá khớp, mỗi từ khoá tính 1 lần, + first_match_bonus cho intent của từ khoá khớp đầu tiên.",
       "exclude": "Câu khớp một cụm trong 'exclude' của intent thì intent đó bị loại (điểm = 0).",
+      "patterns": "Mẫu regex (trên văn bản đã chuẩn hoá + mở rộng viết tắt) cho cách nói có từ chen giữa, liệt kê từng cụm không xuể (vd 'mời anh trưa'). Mỗi mẫu khớp tính như 1 từ khoá mạnh (3 điểm, không cộng thưởng số từ), được xét TRƯỚC từ khoá và chiếm chỗ đoạn khớp.",
       "first_match_bonus": 1,
       "first_match_note": "Từ khoá khớp ĐẦU TIÊN trong câu (thường là động từ chính) được cộng thêm điểm: 'hoàn thành slide thuyết trình' → deadline, không phải họp.",
       "purpose_markers": ["để", "nhằm", "về việc", "về vụ", "bàn về", "liên quan", "liên quan đến", "cho việc", "phục vụ"],
@@ -98,12 +99,16 @@
           "làm chén", "làm vài chén", "đi làm chén", "làm cốc", "làm vài cốc", "làm ly", "làm vài ly", "làm lon", "làm vài lon",
           "làm vài ve", "nâng ly", "cụng ly", "chén chú chén anh", "tiệc chia tay", "liên hoan chia tay", "ăn chia tay", "nhậu chia tay",
           "mời trưa", "mời tối", "mời cơm trưa", "mời cơm tối", "mời ăn cơm",
+          "tiệm nướng", "quán nướng", "quán ăn", "tiệm ăn", "ra quán", "qua quán", "qua tiệm",
           "moi an", "di an", "an trua", "an toi", "an com", "di nhau", "lien hoan", "ca phe", "an cuoi", "dam cuoi"
         ],
         "weak": [
-          "mời", "nhà hàng", "quán", "chia tay", "đặt bàn", "đặt chỗ nhà hàng", "lẩu", "nướng", "buffet", "ăn"
+          "mời", "nhà hàng", "quán", "chia tay", "đặt bàn", "đặt chỗ nhà hàng", "lẩu", "nướng", "buffet", "ăn", "ngồi với"
         ]
       },
+      "patterns": [
+        "mời(?: [^\\s.,;:!?]+){1,3}? (?:đi )?(?:ăn|trưa|tối|cơm|bữa|nhậu|lẩu|nướng|cafe|cà phê|cf|uống|tiệc)(?!\\w)"
+      ],
       "exclude": ["ăn kiêng", "ăn chay", "uống thuốc", "ăn bớt"],
       "examples": ["tối mai 7h mời đối tác ăn tối", "trưa nay 11h30 ăn cơm với khách", "thứ 7 đi đám cưới bạn", "6h tối liên hoan phòng"]
     },

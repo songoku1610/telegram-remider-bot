@@ -239,7 +239,13 @@ class _Intents:
             (re.compile(r"(?<!\w)" + re.escape(p) + r"(?!\w)"), p)
             for p in sorted(entries, key=len, reverse=True)
         ]
-        self.keyword_re = bool(entries)
+        # Mẫu regex cho cách nói có từ chen giữa ('mời anh trưa'): tính như 1 từ khoá mạnh,
+        # xét trước từ khoá để chiếm chỗ đoạn khớp
+        self.pattern_res = [
+            (re.compile(src), it["id"], self.weights["strong"])
+            for it in d["intents"] for src in it.get("patterns", [])
+        ]
+        self.keyword_re = bool(entries) or bool(self.pattern_res)
         self.exclude = {
             it["id"]: _phrase_regex([_norm_text(x) for x in it.get("exclude", [])])
             for it in d["intents"] if it.get("exclude")
@@ -266,15 +272,15 @@ class _Intents:
         score, tail, hits, seen = {}, {}, {}, set()
         taken = [False] * len(t)
         first = None  # (vị trí, intent) của từ khoá khớp sớm nhất — thường là động từ chính
-        for rx, p in self.keyword_res:
-            if p not in t:
-                continue
+        matches = [(rx, None, iid, val) for rx, iid, val in self.pattern_res]
+        matches += [(rx, p, *self.entries[p]) for rx, p in self.keyword_res if p in t]
+        for rx, key, iid, val in matches:
             for m in rx.finditer(t):
                 if any(taken[m.start():m.end()]):
                     continue
                 for j in range(m.start(), m.end()):
                     taken[j] = True
-                iid, val = self.entries[p]
+                p = key or m.group(0)  # mẫu regex: ghi lại đoạn khớp thực tế
                 if first is None or m.start() < first[0]:
                     first = (m.start(), iid)
                 if (iid, p) in seen:
