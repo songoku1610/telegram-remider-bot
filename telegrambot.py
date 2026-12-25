@@ -319,8 +319,97 @@ PARSE_SOURCE_DEFAULT = "Default"
 _BARE_NUMBER_START_RE = re.compile(r"^\s*\d{1,2}\s+")
 
 
+# ---------------------------------------------------------------------------
+# QUYẾT ĐỊNH THIẾT KẾ (chủ dự án chốt 25/12/2026) — KHÔNG GHI ĐÈ KHI CHƯA HỎI LẠI:
+# Câu có từ khoá 'at / lúc / vào / @' thì TIN RULE HOÀN TOÀN. Cắt ở từ khoá phải nhất:
+# bên trái là nội dung nhắc, bên phải là thời gian. Chỉ kiểm tra bên phải; đọc được
+# chính xác thì nhận, KHÔNG xét bên trái còn chữ giống thời gian ('đầu năm', '2h', 'thứ 4').
+# Bên phải không đọc được chính xác → chạy tiếp Dictionary → LLM.
+# NGOẠI LỆ (bên trái là thông tin đặt lịch, Rule không đọc được, tin Rule sẽ sai lịch):
+#   1. chữ lặp lại ('mỗi thứ 2', '3 ngày 1 lần'); 2. từ 2 thứ/ngày trở lên ('t2 t4 t6');
+#   3. ngày tháng ghi rõ ('20/11', 'ngày 20 tháng sau', '4 tháng 1 năm 2027').
+# Đã chấp nhận: 'Họp thứ 4 lúc 9h' không lấy 'thứ 4' làm ngày.
+# ---------------------------------------------------------------------------
+_RULE_SEP_RE = re.compile(r"\s(?:at|lúc|luc|vao|vào|@)\s", re.IGNORECASE)
+_RULE_TIME_TOKENS = [
+    ("relative", r"\d+\s*(?:phút|phut|p|'|giờ|gio|h)\s*nữa"),
+    ("date", r"(?:ngày\s*)?\d{1,2}/\d{1,2}(?:/\d{4})?"),
+    ("weekday", r"thứ\s*[2-7]|t[2-7]|chủ nhật"),
+    ("week", r"tuần (?:sau|tới|này)"),
+    ("day", r"hôm nay|mai"),
+    ("period", r"sáng|trưa|chiều|tối"),
+    ("clock", r"\d{1,2}(?:\s*giờ(?:\s*\d{1,2}(?:\s*phút)?)?|\s*[h:.]\s*\d{0,2})?"),
+]
+_RULE_TIME_TOKEN_RE = re.compile(
+    "|".join(rf"(?P<{name}>(?:{src})(?![\w/]))" for name, src in _RULE_TIME_TOKENS)
+)
+
+
+def is_exact_time_phrase(phrase):
+    """True nếu CẢ cụm chỉ gồm từ chỉ thời gian mà Rule đọc đúng (không thừa chữ nào)."""
+    phrase = normalize(phrase).rstrip(" .!,;")
+    kinds, pos = [], 0
+    while pos < len(phrase):
+        m = _RULE_TIME_TOKEN_RE.match(phrase, pos)
+        if not m:
+            return False
+        kinds.append(m.lastgroup)
+        pos = m.end()
+        while pos < len(phrase) and phrase[pos] in " ,":
+            pos += 1
+    found = set(kinds)
+    if len(found) != len(kinds) or not found & {"relative", "date", "weekday", "day", "clock"}:
+        return False
+    # Rule chỉ đọc được 1 loại mốc ngày; trộn 'thứ 5 ngày 3/12' thì nó bỏ mất một phần
+    if len(found & {"date", "weekday", "day"}) > 1:
+        return False
+    return "week" not in found or "weekday" in found
+
+
+_LEFT_REPEAT_RE = re.compile(
+    r"\bmỗi\s+(?:ngày|tuần|tháng|năm|sáng|trưa|chiều|tối|thứ|t[2-7]\b|chủ nhật|\d)"
+    r"|\bhằng\s+(?:ngày|tuần|tháng|năm)\b"
+    r"|\d+\s*(?:ngày|tuần|tháng|năm)\s*(?:1|một)\s*lần"
+)
+_LEFT_DATE_RE = re.compile(
+    r"(?<![\w/])(?!24/7)(?:0?[1-9]|[12]\d|3[01])/(?:0?[1-9]|1[0-2])(?!\d)"
+    r"|(?<![\w/])\d{1,2}\s+tháng\s+\d{1,2}\b"
+    r"|\bngày\s+\d{1,2}\s+tháng\s+(?:sau|tới|này)\b"
+)
+
+
+def left_has_schedule_info(left):
+    """True nếu phần nội dung (bên trái từ khoá) còn thông tin đặt lịch mà Rule sẽ làm mất."""
+    left = normalize(left)
+    return bool(
+        _LEFT_REPEAT_RE.search(left)
+        or _LEFT_DATE_RE.search(left)
+        or len(_WEEKDAY_MULTI_RE.findall(left)) >= 2
+    )
+
+
+def rule_keyword_time_is_exact(text):
+    """Cắt ở từ khoá thời gian phải nhất: bên phải phải là thời gian chính xác,
+    bên trái không chứa thông tin đặt lịch (lặp, nhiều thứ/ngày, ngày tháng rõ ràng)."""
+    custom, rest = extract_custom_repeat(text)
+    if not custom:
+        rest = re.sub(
+            r"(repeat\s+)?(hàng ngày|hang ngay|daily|hàng tuần|hang tuan|weekly|hàng tháng|hang thang|"
+            r"monthly|hàng năm|hang nam|yearly|ngày thường|ngay thuong|weekday|cuối tuần|cuoi tuan|weekend)",
+            "", text, flags=re.IGNORECASE,
+        )
+    seps = list(_RULE_SEP_RE.finditer(rest))
+    if not seps:
+        return False
+    left = rest[:seps[-1].start()].strip()
+    if not left or left_has_schedule_info(left):
+        return False
+    return is_exact_time_phrase(rest[seps[-1].end():])
+
+
 def rule_result_is_trustworthy(text, rule_messages, multi=False):
     """Rule khớp sai thì coi như không khớp, để rơi xuống Dictionary.
+    CHỈ dùng cho câu KHÔNG được cắt bằng từ khoá (xem quyết định thiết kế phía trên) và lịch nhiều mốc.
 
     Sai khi: câu bắt đầu bằng số trần; tách nhiều lịch từ tin nhiều dòng;
     hoặc nội dung Rule trả về (dòng đầu) vẫn còn mốc thời gian mà Rule đã bỏ qua
@@ -1603,7 +1692,8 @@ async def add_reminder(update: Update, context: ContextTypes.DEFAULT_TYPE):
             parsed = True
     else:
         parsed_res = parse_message(text)
-        if parsed_res and not rule_result_is_trustworthy(text, [parsed_res[0]]):
+        if (parsed_res and not rule_keyword_time_is_exact(text)
+                and not rule_result_is_trustworthy(text, [parsed_res[0]])):
             print(f"⚠️ RULE REJECTED: '{text}' -> {parsed_res[0]!r}", flush=True)
             parsed_res = None
         if parsed_res:

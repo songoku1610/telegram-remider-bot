@@ -139,8 +139,13 @@ ROUTING_CASES = [
     ("Giỗ cụ lúc 8h ngày 10/2 âm lịch mỗi 1 năm", None, "Rule", 0, 1),
     ("14.00 Họp giao ban\nChuẩn bị số liệu ngày 20/11", None, "Rule", 0, 3),
 
+    # ----- TIN RULE 100% khi cắt được ở từ khoá lúc/vào (chủ dự án chốt, không đổi khi chưa hỏi) -----
+    # Bên trái còn chữ giống thời gian vẫn là nội dung; chỉ bên phải quyết định giờ
+    ("Làm báo cáo thành tích 9 tháng đầu năm vào 17h", None, "Rule", 0, 1),
+    ("Họp với Trọng 2h vào 13h30", None, "Rule", 0, 3),
+    ("Họp thứ 4 lúc 9h", None, "Rule", 0, 3),  # đã chấp nhận: không lấy 'thứ 4' làm ngày
+
     # ----- Rule từng bắt nhầm → giờ bị chặn, chuyển xuống Dictionary -----
-    ("Họp thứ 4 lúc 9h", None, "Dictionary", 0, 3),
     # Ngày tương đối: ngày cố định sẽ trôi về quá khứ và mất nhắc trước 15/5 phút
     ("họp tổng kết {} tháng {} năm {} lúc 14h".format(*(int(x) for x in _d(10).split("/"))),
      None, "Dictionary", 0, 3),
@@ -225,6 +230,27 @@ ROUTING_CASES = [
 ]
 
 
+def test_exact_time_phrase():
+    exact = ["17h", "13h30", "14.00", "14 giờ 30", "9h thứ 5", "thứ 5 tuần sau 14h", "9h ngày 24/12",
+             "8h sáng mai", "chiều mai", "15 phút nữa", "9h hôm nay"]
+    not_exact = ["một ngày đẹp trời", "phòng 5 gặp chị Mai", "10h ngày 5 tháng sau", "9h rồi về",
+                 "9h thứ 5 ngày 3/12", "9h tuần sau", "cuối tháng"]
+    wrong = [p for p in exact if not telegrambot.is_exact_time_phrase(p)]
+    wrong += [p for p in not_exact if telegrambot.is_exact_time_phrase(p)]
+    assert not wrong, f"is_exact_time_phrase sai: {wrong}"
+
+
+def test_rule_keyword_trust():
+    trusted = ["Làm báo cáo 9 tháng đầu năm vào 17h", "Họp với Trọng 2h vào 13h30", "Họp thứ 4 lúc 9h",
+               "Kiểm tra hệ thống 24/7 vào 9h", "Nộp quỹ mỗi người 50k vào 9h"]
+    not_trusted = ["họp mỗi thứ 2 lúc 8h", "Backup dữ liệu 3 ngày 1 lần lúc 23h", "Tập gym t2 t4 t6 lúc 18h",
+                   "trực ca 20/11, 25/11 và 30/11 lúc 7h", "họp tổng kết 4 tháng 1 năm 2027 lúc 14h",
+                   "đóng tiền ngày 20 tháng sau lúc 9h", "Đi hóng mát vào một ngày đẹp trời"]
+    wrong = [t for t in trusted if not telegrambot.rule_keyword_time_is_exact(t)]
+    wrong += [t for t in not_trusted if telegrambot.rule_keyword_time_is_exact(t)]
+    assert not wrong, f"rule_keyword_time_is_exact sai: {wrong}"
+
+
 def test_routing():
     failures = []
     for text, llm_response, source, llm_calls, n_insert in ROUTING_CASES:
@@ -252,5 +278,7 @@ def test_routing():
 
 
 if __name__ == "__main__":
+    test_exact_time_phrase()
+    test_rule_keyword_trust()
     test_routing()
     print("\n🎉 Luồng Rule -> Dictionary -> LLM -> Default đúng")

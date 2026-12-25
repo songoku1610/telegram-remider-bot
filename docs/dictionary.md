@@ -16,6 +16,8 @@ tin nhắn ─► Rule ──(không nhận / không tin cậy)──► Diction
                                                      └─► cú pháp chuẩn ─► parse_message() của Rule ─► giờ nhắc
 ```
 
+> **Quy tắc ưu tiên (25/12/2026, không đổi khi chưa hỏi chủ dự án):** câu có `lúc/vào/at/@` mà phần bên phải là thời gian chính xác thì tin Rule, Dictionary không được chạy, dù bên trái còn chữ như "đầu năm", "2h". Chi tiết và ngoại lệ: README, mục "Quy tắc tin Rule".
+
 Dictionary **không tự quyết định giờ nhắc cuối cùng**. Nó chỉ dịch câu tự nhiên sang cú pháp chuẩn:
 
 ```

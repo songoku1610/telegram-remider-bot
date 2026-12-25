@@ -429,9 +429,10 @@ run()
 
 ```
 1. Rule        parse_multi_reminder() (nhiều thứ/ngày), parse_message() (1 lịch)
-               Kết quả chỉ được nhận khi qua rule_result_is_trustworthy(): loại khi câu
-               bắt đầu bằng số trần, khi tách nhiều lịch từ tin nhiều dòng, hoặc khi
-               nội dung Rule trả về còn sót mốc thời gian ("Họp thứ 4 lúc 9h").
+               Câu có "lúc/vào/at/@": TIN RULE (xem "Quy tắc tin Rule" bên dưới).
+               Câu không có từ khoá, và lịch nhiều mốc: phải qua rule_result_is_trustworthy()
+               (loại khi bắt đầu bằng số trần, tách nhiều lịch từ tin nhiều dòng, hoặc nội dung
+               còn sót mốc thời gian).
 1b. Dòng nhãn  parse_labeled_fields(text): email/thông báo có "Thời gian: …", "Hạn: …"
                → giờ lấy từ dòng nhãn, nhắc trước 15/5 phút (mục "Email / thông báo có dòng nhãn").
 2. Dictionary  parse_with_dictionary(text) đọc dictionary.json, bóc thời gian và
@@ -444,6 +445,24 @@ run()
 3. LLM         parse_with_gemini() → JSON → cú pháp chuẩn → Rule parse lại.
 4. Default     cả câu làm nội dung, giờ get_default_remind_time() (9h), kèm gợi ý cú pháp.
 ```
+
+#### Quy tắc tin Rule (quyết định ngày 25/12/2026, không đổi khi chưa hỏi chủ dự án)
+
+Câu có từ khoá `at` / `lúc` / `vào` / `@` thì **tin Rule hoàn toàn**:
+
+1. Cắt ở từ khoá **phải nhất**: bên trái là nội dung nhắc, bên phải là thời gian.
+2. Bên phải đọc được chính xác (chỉ gồm từ chỉ thời gian) thì nhận kết quả của Rule.
+   **Không** bỏ kết quả chỉ vì bên trái còn chữ giống thời gian: "báo cáo 9 tháng đầu năm vào 17h" → 17:00,
+   "Họp với Trọng 2h vào 13h30" → 13:30.
+3. Bên phải không đọc được chính xác → Dictionary → LLM.
+
+Ngoại lệ duy nhất, vì bên trái là thông tin đặt lịch mà Rule sẽ làm mất: chữ lặp lại ("mỗi thứ 2",
+"3 ngày 1 lần"), từ 2 thứ/ngày trở lên ("t2 t4 t6"), ngày tháng ghi rõ ("20/11", "ngày 20 tháng sau",
+"4 tháng 1 năm 2027").
+
+Giới hạn đã chấp nhận: một từ chỉ ngày đơn lẻ ở bên trái bị coi là nội dung. "Họp thứ 4 lúc 9h",
+"Đón con mai lúc 5h chiều" không lấy "thứ 4" / "mai" làm ngày. Muốn đặt đúng ngày, viết thời gian
+sau "lúc": "Họp lúc 9h thứ 4".
 
 Tầng nhận diện được ghi cuối tin xác nhận (`🏷 Nhận diện bởi: ...`) và trong log.
 Với Dictionary, LLM và tin forward, nội dung nhắc là **nguyên văn tin gốc**.
